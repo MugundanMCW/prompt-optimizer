@@ -1,0 +1,48 @@
+name: verify-win-arm64
+# Temporary: runs the Windows desktop build on a native ARM64 runner without a release tag or publishing.
+on:
+  push:
+    branches: [diag-arm64-build]
+permissions:
+  contents: read
+env:
+  NODE_VERSION: '24.22.1'
+jobs:
+  build-windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Show toolchain arch
+        shell: pwsh
+        run: |
+          node -p "process.arch + ' ' + process.version"
+          $env:PROCESSOR_ARCHITECTURE
+      - name: Install dependencies
+        run: pnpm install
+      - name: Build desktop app
+        run: pnpm build:desktop:ci
+      - name: Artifact list and machine type
+        shell: pwsh
+        run: |
+          Get-ChildItem packages/desktop/dist -File | Sort-Object Name | Format-Table Name,Length -AutoSize
+          $exe = Get-ChildItem packages/desktop/dist -Recurse -Filter PromptOptimizer.exe | Select-Object -First 1
+          if ($exe) {
+            $b = [IO.File]::ReadAllBytes($exe.FullName); $pe = [BitConverter]::ToInt32($b,0x3C)
+            "app exe machine=0x{0:X4} ({1})" -f [BitConverter]::ToUInt16($b,$pe+4), $exe.FullName
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-arm64-artifacts
+          path: |
+            packages/desktop/dist/PromptOptimizer-*.exe
+            packages/desktop/dist/PromptOptimizer-*.zip
+            packages/desktop/dist/*.blockmap
+            packages/desktop/dist/latest*.yml
